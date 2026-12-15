@@ -119,7 +119,11 @@ class SensorService {
         math.acos(unit.z.clamp(-1.0, 1.0)) * AngleUtils.radToDeg;
 
     // Sudut putar layar terhadap gravitasi di bidang layar.
-    final rotation = math.atan2(unit.x, unit.y) * AngleUtils.radToDeg;
+    // Konvensi (disamakan dengan guidance, visualizer, dan test): nilai POSITIF
+    // berarti sisi atas HP condong ke KANAN pengguna. Komponen x dinegasikan
+    // karena pada kerangka sumbu Android, "atas condong ke kanan" menghasilkan
+    // gravity.x negatif — tanpa negasi ini, seluruh arah kiri/kanan ter-mirror.
+    final rotation = math.atan2(-unit.x, unit.y) * AngleUtils.radToDeg;
 
     final orientation =
         _classifyOrientation(rotation, gravity.horizontalMagnitude);
@@ -149,11 +153,16 @@ class SensorService {
       return ScreenOrientation.flat;
     }
 
+    // Pusat sektor mengikuti konvensi rotasi baru (positif = condong kanan):
+    //   sisi kanan layar di atas (gravity.x +, rotasi -90) = landscapeLeft
+    //   sisi kiri layar di atas  (gravity.x -, rotasi +90) = landscapeRight
+    // Posisi fisik -> enum tetap sama seperti sebelumnya (deteksi orientasi
+    // tidak berubah); hanya nilai sudut mentahnya yang kini konsisten.
     const sectors = <ScreenOrientation, double>{
       ScreenOrientation.portrait: 0.0,
-      ScreenOrientation.landscapeLeft: 90.0,
+      ScreenOrientation.landscapeRight: 90.0,
       ScreenOrientation.portraitUpsideDown: 180.0,
-      ScreenOrientation.landscapeRight: -90.0,
+      ScreenOrientation.landscapeLeft: -90.0,
     };
 
     // Pertahankan orientasi sekarang selama masih di dalam sektor yang diperlebar.

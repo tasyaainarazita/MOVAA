@@ -30,6 +30,11 @@ class PostureConfig {
     this.autoRecalibrateOnLandscape = true,
     this.orientationSettlingDuration = const Duration(seconds: 1),
     this.autoCalibrationCooldown = const Duration(seconds: 15),
+    this.alertLevel1 = const Duration(minutes: 1),
+    this.alertLevel2 = const Duration(minutes: 3),
+    this.alertLevel3 = const Duration(minutes: 5),
+    this.alertRepeatCooldown = const Duration(minutes: 5),
+    this.alertSnooze = const Duration(minutes: 5),
   });
 
   // ---------------------------------------------------------------- sensor --
@@ -130,6 +135,23 @@ class PostureConfig {
   /// Jeda minimum antar percobaan rekalibrasi otomatis.
   final Duration autoCalibrationCooldown;
 
+  // --------------------------------------- progressive posture alert --------
+
+  /// Durasi Warning KONTINU sebelum Level 1 (default 1 menit).
+  final Duration alertLevel1;
+
+  /// Durasi Warning kontinu sebelum Level 2 (default 3 menit).
+  final Duration alertLevel2;
+
+  /// Durasi Warning kontinu sebelum Level 3 (default 5 menit).
+  final Duration alertLevel3;
+
+  /// Setelah Level 3, peringatan diulang maksimal sekali tiap durasi ini.
+  final Duration alertRepeatCooldown;
+
+  /// Lama penundaan (snooze) saat pengguna menekan "Tunda 5 menit".
+  final Duration alertSnooze;
+
   PostureConfig copyWith({
     Duration? samplingPeriod,
     double? gravityFilterAlpha,
@@ -157,6 +179,11 @@ class PostureConfig {
     bool? autoRecalibrateOnLandscape,
     Duration? orientationSettlingDuration,
     Duration? autoCalibrationCooldown,
+    Duration? alertLevel1,
+    Duration? alertLevel2,
+    Duration? alertLevel3,
+    Duration? alertRepeatCooldown,
+    Duration? alertSnooze,
   }) {
     return PostureConfig(
       samplingPeriod: samplingPeriod ?? this.samplingPeriod,
@@ -194,6 +221,11 @@ class PostureConfig {
           orientationSettlingDuration ?? this.orientationSettlingDuration,
       autoCalibrationCooldown:
           autoCalibrationCooldown ?? this.autoCalibrationCooldown,
+      alertLevel1: alertLevel1 ?? this.alertLevel1,
+      alertLevel2: alertLevel2 ?? this.alertLevel2,
+      alertLevel3: alertLevel3 ?? this.alertLevel3,
+      alertRepeatCooldown: alertRepeatCooldown ?? this.alertRepeatCooldown,
+      alertSnooze: alertSnooze ?? this.alertSnooze,
     );
   }
 }

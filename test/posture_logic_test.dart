@@ -135,25 +135,21 @@ void main() {
       expect(results.any((e) => e.correctionTriggered), isFalse);
     });
 
-    test('posisi buruk yang bertahan memicu koreksi tepat satu kali', () {
-      final analyzer = PostureAnalyzer();
+    test('posisi buruk yang bertahan memicu Level 1 tepat satu kali', () {
+      // Konfigurasi uji dengan ambang pendek (produksi tetap 1/3/5 menit).
+      const cfg = PostureConfig(
+        alertLevel1: Duration(seconds: 2),
+        alertLevel2: Duration(seconds: 30),
+        alertLevel3: Duration(seconds: 60),
+      );
+      final analyzer = PostureAnalyzer(config: cfg);
       final results =
-          run(analyzer, baseline: baseline, tiltDeg: 40, seconds: 40);
+          run(analyzer, baseline: baseline, tiltDeg: 40, seconds: 8);
 
       expect(results.last.status, PostureStatus.needsCorrection);
+      // correctionTriggered = alertLevel > 0; hanya Level 1 yang tercapai.
       expect(results.where((e) => e.correctionTriggered).length, 1);
       expect(analyzer.stats.correctionCount, 1);
-    });
-
-    test('penyimpangan parah memperpendek ambang durasi', () {
-      final analyzer = PostureAnalyzer();
-      // tilt 20 vs baseline 70 -> severity di atas severeSeverity.
-      final results =
-          run(analyzer, baseline: baseline, tiltDeg: 20, seconds: 1);
-      expect(
-        results.last.requiredDwell,
-        const Duration(seconds: 10),
-      );
     });
 
     test('timer dibekukan selama HP sedang digerakkan', () {

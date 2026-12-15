@@ -77,8 +77,10 @@ class SensorSample {
   final double screenTiltDeg;
 
   /// Sudut putar layar terhadap gravitasi (-180..180).
-  /// 0 = portrait tegak, +90 = landscape kiri, +-180 = portrait terbalik,
-  /// -90 = landscape kanan. Tidak andal saat perangkat mendatar.
+  /// Positif = sisi atas HP condong ke KANAN pengguna (konsisten dengan
+  /// guidance & visualizer). 0 = portrait tegak, -90 = landscape kiri
+  /// (sisi kanan layar di atas), +90 = landscape kanan (sisi kiri di atas),
+  /// +-180 = portrait terbalik. Tidak andal saat perangkat mendatar.
   final double rotationDeg;
 
   /// Orientasi sesaat, bisa bernilai [ScreenOrientation.flat].

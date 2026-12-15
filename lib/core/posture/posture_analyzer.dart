@@ -10,14 +10,15 @@ import 'posture_state.dart';
 /// Kelas ini murni logika — tidak menyentuh sensor, Stream, maupun Flutter —
 /// sehingga bisa diuji sepenuhnya lewat unit test dengan data buatan.
 ///
-/// Cara kerja tiap evaluasi:
-///   1. Hitung selisih posisi sekarang terhadap baseline personal.
-///   2. Lebarkan toleransi sesuai konteks aktivitas (diam / berjalan / kendaraan).
-///   3. Kalau di luar zona nyaman, jalankan timer; kalau nyaman, timer meluruh.
-///   4. Timer DIBEKUKAN saat HP sedang digerakkan, supaya gerakan sesaat
-///      (ganti posisi duduk, ambil barang) tidak ikut terhitung.
-///   5. Begitu timer melewati threshold, status jadi `needsCorrection` sekali,
-///      lalu masuk masa cooldown agar tidak memberi peringatan bertubi-tubi.
+/// Peringatan memakai **Progressive Posture Alert** (revisi V4): berbasis durasi
+/// Warning yang berlangsung TERUS-MENERUS ketika monitoring aktif —
+///   * Level 1 setelah [PostureConfig.alertLevel1] (default 1 menit),
+///   * Level 2 setelah [PostureConfig.alertLevel2] (default 3 menit),
+///   * Level 3 setelah [PostureConfig.alertLevel3] (default 5 menit),
+///   * setelah Level 3, diulang maksimal sekali tiap
+///     [PostureConfig.alertRepeatCooldown] (default 5 menit).
+/// Timer di-reset saat kembali Normal & stabil, dijeda, transisi orientasi, atau
+/// pembacaan tidak valid. Snooze menunda peringatan tanpa menghentikan pencatatan.
 class PostureAnalyzer {
   PostureAnalyzer({this.config = const PostureConfig()});
 
@@ -25,23 +26,36 @@ class PostureAnalyzer {
 
   Duration _outOfComfortFor = Duration.zero;
   DateTime? _lastTimestamp;
-  DateTime? _lastCorrectionAt;
   bool _wasOutOfComfort = false;
   bool _breakReminderSent = false;
   PostureSessionStats _stats = const PostureSessionStats();
 
+  // --- progressive posture alert ---
+  int _alertLevel = 0; // level tertinggi yang sudah dibunyikan pada sesi Warning
+  DateTime? _lastAlertAt;
+  DateTime? _snoozeUntil;
+
   PostureSessionStats get stats => _stats;
   Duration get outOfComfortFor => _outOfComfortFor;
+  int get alertLevel => _alertLevel;
 
   /// Kosongkan seluruh timer dan statistik — panggil saat sesi baru dimulai
   /// atau setelah pengguna melakukan kalibrasi ulang.
   void reset() {
     _outOfComfortFor = Duration.zero;
     _lastTimestamp = null;
-    _lastCorrectionAt = null;
     _wasOutOfComfort = false;
     _breakReminderSent = false;
+    _alertLevel = 0;
+    _lastAlertAt = null;
+    _snoozeUntil = null;
     _stats = const PostureSessionStats();
+  }
+
+  /// Tunda peringatan selama [PostureConfig.alertSnooze]. Pencatatan postur
+  /// TETAP berjalan; setelah snooze habis, kondisi terbaru dievaluasi lagi.
+  void snooze(DateTime now) {
+    _snoozeUntil = now.add(config.alertSnooze);
   }
 
   /// Evaluasi satu sampel sensor terhadap baseline personal.
@@ -49,6 +63,7 @@ class PostureAnalyzer {
     required SensorSample sample,
     required PostureBaseline baseline,
     ActivityContext activity = ActivityContext.still,
+    bool orientationSettling = false,
   }) {
     final now = sample.timestamp;
     final step = _stepSince(now);
@@ -59,28 +74,41 @@ class PostureAnalyzer {
         config.pauseInVehicle && activity == ActivityContext.inVehicle;
     if (isPaused) {
       _stats = _stats.copyWith(pausedDuration: _stats.pausedDuration + step);
-      _outOfComfortFor = Duration.zero;
-      _wasOutOfComfort = false;
+      _resetWarningSession();
       return _build(
         sample: sample,
         status: PostureStatus.paused,
         deviation: PostureDeviation.none,
         activity: activity,
-        requiredDwell: config.correctionDwell,
-        correctionTriggered: false,
+        alertLevel: 0,
         isMotionTransient: false,
       );
     }
 
-    if (!sample.isGravityReliable) {
-      // Sudut tidak bisa dipercaya: bekukan timer, jangan hitung durasi.
+    // -- Transisi orientasi (mis. portrait <-> landscape) --------------------
+    // Selama orientasi belum stabil, JANGAN evaluasi posisi: reset timer Warning
+    // + level, dan jangan hitung sebagai Normal/Warning.
+    if (orientationSettling) {
+      _resetWarningSession();
       return _build(
         sample: sample,
         status: PostureStatus.unreliable,
         deviation: PostureDeviation.none,
         activity: activity,
-        requiredDwell: config.correctionDwell,
-        correctionTriggered: false,
+        alertLevel: 0,
+        isMotionTransient: true,
+      );
+    }
+
+    if (!sample.isGravityReliable) {
+      // Sudut tidak bisa dipercaya: bekukan timer, jangan hitung durasi,
+      // jangan naikkan level.
+      return _build(
+        sample: sample,
+        status: PostureStatus.unreliable,
+        deviation: PostureDeviation.none,
+        activity: activity,
+        alertLevel: 0,
         isMotionTransient: true,
       );
     }
@@ -109,20 +137,40 @@ class PostureAnalyzer {
       final decay = step * config.recoveryDecayFactor;
       _outOfComfortFor =
           _outOfComfortFor > decay ? _outOfComfortFor - decay : Duration.zero;
+      // Benar-benar pulih & stabil → reset level + cooldown (snooze tetap).
+      if (_outOfComfortFor == Duration.zero) {
+        _alertLevel = 0;
+        _lastAlertAt = null;
+      }
     }
 
-    // -- Tentukan apakah sudah waktunya memberi koreksi ---------------------
-    final requiredDwell = _requiredDwellFor(deviation.severity);
+    // -- Progressive Posture Alert -----------------------------------------
     var status =
         deviation.isOutOfComfort ? PostureStatus.drifting : PostureStatus.good;
-    var triggered = false;
+    int firedLevel = 0;
 
-    if (deviation.isOutOfComfort && _outOfComfortFor >= requiredDwell) {
-      status = PostureStatus.needsCorrection;
-      if (_isCooldownOver(now)) {
-        triggered = true;
-        _lastCorrectionAt = now;
-        _stats = _stats.copyWith(correctionCount: _stats.correctionCount + 1);
+    if (deviation.isOutOfComfort) {
+      final target = _levelFor(_outOfComfortFor);
+      if (target >= 1) status = PostureStatus.needsCorrection;
+
+      final snoozed = _snoozeUntil != null && now.isBefore(_snoozeUntil!);
+      if (!snoozed && !isTransient) {
+        if (target > _alertLevel) {
+          // Naik ke level baru → bunyikan sekali.
+          firedLevel = target;
+          _alertLevel = target;
+          _lastAlertAt = now;
+          _stats =
+              _stats.copyWith(correctionCount: _stats.correctionCount + 1);
+        } else if (_alertLevel == 3 &&
+            _lastAlertAt != null &&
+            now.difference(_lastAlertAt!) >= config.alertRepeatCooldown) {
+          // Setelah Level 3, ulang maksimal sekali tiap cooldown.
+          firedLevel = 3;
+          _lastAlertAt = now;
+          _stats =
+              _stats.copyWith(correctionCount: _stats.correctionCount + 1);
+        }
       }
     }
 
@@ -131,10 +179,24 @@ class PostureAnalyzer {
       status: status,
       deviation: deviation,
       activity: activity,
-      requiredDwell: requiredDwell,
-      correctionTriggered: triggered,
+      alertLevel: firedLevel,
       isMotionTransient: isTransient,
     );
+  }
+
+  /// Level target (0-3) dari durasi Warning kontinu.
+  int _levelFor(Duration warn) {
+    if (warn >= config.alertLevel3) return 3;
+    if (warn >= config.alertLevel2) return 2;
+    if (warn >= config.alertLevel1) return 1;
+    return 0;
+  }
+
+  void _resetWarningSession() {
+    _outOfComfortFor = Duration.zero;
+    _wasOutOfComfort = false;
+    _alertLevel = 0;
+    _lastAlertAt = null;
   }
 
   /// Perbandingan posisi sekarang dengan baseline. Dipisah agar bisa dipakai
@@ -148,8 +210,6 @@ class PostureAnalyzer {
   }) {
     final factor = _toleranceFactor(activity);
 
-    // Histeresis: begitu dinyatakan keluar zona, pengguna harus kembali lebih
-    // dalam dari batas untuk dianggap nyaman lagi. Mencegah status berkedip.
     final hysteresis = currentlyOutOfComfort ? config.comfortHysteresisDeg : 0.0;
 
     final downTol =
@@ -158,19 +218,14 @@ class PostureAnalyzer {
     final rotTol =
         math.max(1.0, config.rotationToleranceDeg * factor - hysteresis);
 
-    // Positif = layar lebih mendatar dari baseline = kepala lebih menunduk.
     final tiltDelta = baseline.tiltDeg - sample.screenTiltDeg;
     final rotationDelta =
         AngleUtils.diffDeg(sample.rotationDeg, baseline.rotationDeg);
 
-    // Toleransi sengaja asimetris: menunduk lebih cepat dianggap bermasalah
-    // daripada menegakkan HP.
     final tiltExcess = tiltDelta >= 0
         ? math.max(0.0, tiltDelta - downTol)
         : math.max(0.0, -tiltDelta - upTol);
 
-    // Perputaran hanya dinilai bila orientasi layar masih terbaca; saat HP
-    // mendatar, sudut putar memang tidak bermakna.
     final rotationExcess = sample.orientation.isResolved
         ? math.max(0.0, rotationDelta.abs() - rotTol)
         : 0.0;
@@ -189,26 +244,11 @@ class PostureAnalyzer {
     );
   }
 
-  /// Pengali toleransi menurut konteks aktivitas.
   double _toleranceFactor(ActivityContext activity) => switch (activity) {
         ActivityContext.walking => config.walkingToleranceFactor,
         ActivityContext.inVehicle => config.walkingToleranceFactor,
         _ => 1.0,
       };
-
-  /// Penyimpangan yang parah tidak perlu ditunggu selama penyimpangan ringan.
-  Duration _requiredDwellFor(double severity) {
-    if (severity >= config.severeSeverity) {
-      return config.correctionDwell * config.severeDwellFactor;
-    }
-    return config.correctionDwell;
-  }
-
-  bool _isCooldownOver(DateTime now) {
-    final last = _lastCorrectionAt;
-    if (last == null) return true;
-    return now.difference(last) >= config.correctionCooldown;
-  }
 
   /// Selisih waktu antar sampel, dengan penjagaan terhadap lompatan besar
   /// (app sempat di background) dan jam yang mundur.
@@ -225,8 +265,7 @@ class PostureAnalyzer {
     required PostureStatus status,
     required PostureDeviation deviation,
     required ActivityContext activity,
-    required Duration requiredDwell,
-    required bool correctionTriggered,
+    required int alertLevel,
     required bool isMotionTransient,
   }) {
     final breakDue = _stats.usageDuration >= config.breakReminderAfter;
@@ -241,9 +280,9 @@ class PostureAnalyzer {
       orientation: sample.stableOrientation,
       activity: activity,
       outOfComfortFor: _outOfComfortFor,
-      requiredDwell: requiredDwell,
+      requiredDwell: config.alertLevel1,
       stats: _stats,
-      correctionTriggered: correctionTriggered,
+      alertLevel: alertLevel,
       breakReminderDue: breakTriggered,
       isMotionTransient: isMotionTransient,
     );

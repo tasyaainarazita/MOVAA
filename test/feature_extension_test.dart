@@ -315,12 +315,13 @@ void main() {
       expect(vibrateCount, 1);
     });
 
-    test('analyzer hanya menghasilkan correctionTriggered saat cooldown terpenuhi',
+    test('analyzer memicu peringatan (Level 1) sekali setelah ambang tercapai',
         () {
       final analyzer = PostureAnalyzer(
         config: const PostureConfig(
-          correctionDwell: Duration(seconds: 5),
-          correctionCooldown: Duration(seconds: 20),
+          alertLevel1: Duration(seconds: 5),
+          alertLevel2: Duration(seconds: 90),
+          alertLevel3: Duration(seconds: 120),
         ),
       );
 

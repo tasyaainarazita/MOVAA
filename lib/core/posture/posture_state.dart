@@ -15,7 +15,7 @@ enum ActivityContext {
         ActivityContext.still => 'Diam',
         ActivityContext.walking => 'Berjalan',
         ActivityContext.inVehicle => 'Di kendaraan',
-        ActivityContext.unknown => 'Tidak diketahui',
+        ActivityContext.unknown => 'Mendeteksi aktivitas…',
       };
 }
 
@@ -161,7 +161,7 @@ class PostureEvaluation {
     required this.outOfComfortFor,
     required this.requiredDwell,
     required this.stats,
-    required this.correctionTriggered,
+    required this.alertLevel,
     required this.breakReminderDue,
     required this.isMotionTransient,
   });
@@ -187,9 +187,13 @@ class PostureEvaluation {
 
   final PostureSessionStats stats;
 
-  /// True TEPAT pada evaluasi yang memicu arahan koreksi. Pakai flag ini
-  /// untuk menembakkan notifikasi/haptic agar tidak berulang tiap frame.
-  final bool correctionTriggered;
+  /// Level peringatan bertingkat yang DIBUNYIKAN pada evaluasi ini:
+  /// 0 = tidak ada, 1/2/3 = Level 1/2/3. Dipakai untuk menembakkan
+  /// notifikasi/haptic SEKALI per level, bukan tiap frame.
+  final int alertLevel;
+
+  /// True tepat pada evaluasi yang memicu peringatan (level apa pun).
+  bool get correctionTriggered => alertLevel > 0;
 
   /// True saat durasi pemakaian melewati ambang pengingat istirahat.
   final bool breakReminderDue;

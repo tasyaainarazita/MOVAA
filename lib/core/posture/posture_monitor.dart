@@ -61,6 +61,10 @@ class PostureMonitor {
   bool _monitoring = false;
   DateTime? _sessionStartedAt;
 
+  // Stabilisasi transisi orientasi.
+  ScreenOrientation _lastMonitorOrientation = ScreenOrientation.unknown;
+  DateTime? _orientationChangedAt;
+
   // ------------------------------------------------------------- getters --
 
   /// Aliran hasil evaluasi posisi, satu per sampel sensor.
@@ -71,9 +75,9 @@ class PostureMonitor {
 
   Stream<Object> get sensorErrors => _sensors.errors;
 
-  /// Baseline aktif sesuai orientasi sampel terakhir (atau fallback yang tersedia).
-  PostureBaseline? get baseline =>
-      _baselineStore.get(_sensors.lastSample?.stableOrientation ?? ScreenOrientation.portrait);
+  /// Baseline aktif sesuai orientasi sampel terakhir (diturunkan bila perlu).
+  PostureBaseline? get baseline => _effectiveBaselineFor(
+      _sensors.lastSample?.stableOrientation ?? ScreenOrientation.portrait);
 
   /// Baseline khusus orientasi portrait.
   PostureBaseline? get portraitBaseline => _baselineStore.portrait;
@@ -186,19 +190,30 @@ class PostureMonitor {
     _analyzer.reset();
     _activityEstimator.reset();
     _autoRecalibrator.reset();
+    _lastMonitorOrientation = ScreenOrientation.unknown;
+    _orientationChangedAt = null;
     _sessionStartedAt = DateTime.now();
     _monitoring = true;
 
     _sub = _sensors.samples.listen((sample) {
-      // Periksa dan jalankan proses rekalibrasi landscape otomatis bila relevan
+      // Rekalibrasi otomatis (hanya bila diaktifkan lewat config).
       _autoRecalibrator.onSample(sample);
 
-      // Gunakan baseline sesuai orientasi sampel terkini (dengan fallback)
-      final current = _baselineStore.get(sample.stableOrientation);
+      // Stabilisasi transisi orientasi: tandai perubahan & cek durasi stabil.
+      final orientation = sample.stableOrientation;
+      if (orientation != _lastMonitorOrientation) {
+        _lastMonitorOrientation = orientation;
+        _orientationChangedAt = sample.timestamp;
+      }
+      final settling = orientation.isResolved &&
+          _orientationChangedAt != null &&
+          sample.timestamp.difference(_orientationChangedAt!) <
+              config.orientationSettlingDuration;
+
+      // Baseline efektif sesuai orientasi (turunan dari portrait bila perlu).
+      final current = _effectiveBaselineFor(orientation);
       if (!_monitoring || current == null) return;
 
-      // Aktivitas manual (dari modul Activity Recognition) diutamakan;
-      // kalau belum diset, pakai taksiran internal.
       final estimated = _activityEstimator.update(sample);
       final activity = _manualActivity ?? estimated;
 
@@ -206,6 +221,7 @@ class PostureMonitor {
         sample: sample,
         baseline: current,
         activity: activity,
+        orientationSettling: settling,
       );
 
       if (!_evaluations.isClosed) _evaluations.add(evaluation);
@@ -225,12 +241,16 @@ class PostureMonitor {
   /// Berikan null untuk kembali memakai taksiran internal.
   void setActivity(ActivityContext? activity) => _manualActivity = activity;
 
+  /// Tunda Progressive Posture Alert (pengguna menekan "Tunda 5 menit").
+  /// Pencatatan postur tetap berjalan.
+  void snoozeAlert() => _analyzer.snooze(DateTime.now());
+
   /// Evaluasi sekali terhadap sampel terakhir — berguna untuk menampilkan
   /// pratinjau posisi di layar kalibrasi tanpa memulai sesi.
   PostureDeviation? previewDeviation() {
     final sample = _sensors.lastSample;
     if (sample == null) return null;
-    final current = _baselineStore.get(sample.stableOrientation);
+    final current = _effectiveBaselineFor(sample.stableOrientation);
     if (current == null) return null;
     return _analyzer.computeDeviation(
       sample: sample,
@@ -238,6 +258,38 @@ class PostureMonitor {
       activity: activity,
     );
   }
+
+  /// Baseline efektif untuk [orientation].
+  ///
+  /// Bila baseline yang tersedia direkam pada orientasi berbeda (mis. hanya
+  /// portrait, lalu HP dipakai landscape), referensi DITURUNKAN: kemiringan
+  /// (tilt) sama — bersifat orientation-independent — sedangkan sudut putar
+  /// mengikuti nilai kanonik orientasi saat ini. Dengan begitu landscape tetap
+  /// dievaluasi dengan benar TANPA menormalkan posisi buruk (bukan
+  /// auto-recalibration).
+  PostureBaseline? _effectiveBaselineFor(ScreenOrientation orientation) {
+    final stored = _baselineStore.get(orientation);
+    if (stored == null) return null;
+    if (orientation.isResolved && stored.orientation != orientation) {
+      return PostureBaseline(
+        tiltDeg: stored.tiltDeg,
+        rotationDeg: _canonicalRotation(orientation),
+        orientation: orientation,
+        capturedAt: stored.capturedAt,
+        sampleCount: stored.sampleCount,
+        tiltSpreadDeg: stored.tiltSpreadDeg,
+      );
+    }
+    return stored;
+  }
+
+  static double _canonicalRotation(ScreenOrientation o) => switch (o) {
+        ScreenOrientation.portrait => 0.0,
+        ScreenOrientation.portraitUpsideDown => 180.0,
+        ScreenOrientation.landscapeLeft => -90.0,
+        ScreenOrientation.landscapeRight => 90.0,
+        _ => 0.0,
+      };
 
   Future<void> dispose() async {
     stopMonitoring();
