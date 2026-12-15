@@ -1,140 +1,136 @@
 ============================================================
-ORANG 1 — MESIN DETEKSI POSISI (SENSOR, KALIBRASI, MONITORING)
+ORANG 2 — KONTEKS, FEEDBACK & BACKGROUND (AKTIVITAS, SCREEN TIME, ALERT)
 Paket kontribusi untuk integrasi ke branch GitHub
 ============================================================
 
-Folder ini sudah mengikuti struktur ROOT repository MOVA. Artinya: isi folder ini
-dapat LANGSUNG disalin ke root project pada branch Orang 1, dan setiap file akan
-otomatis jatuh ke lokasi yang benar (lib/..., test/...). Tidak perlu mengatur
+Folder ini sudah mengikuti struktur ROOT repository MOVA. Isi folder ini dapat
+LANGSUNG disalin ke root project pada branch Orang 2, dan setiap file otomatis
+jatuh ke lokasi yang benar (lib/..., test/..., android/...). Tidak perlu mengatur
 lokasi file satu per satu.
 
 Sumber asli : E:\Downloads\MOVA\MOVA\04_MOVA_FINAL
-Isi folder  : SALINAN (copy) file milik Orang 1 (26 file) + README.txt ini.
-Catatan     : paket ini BUKAN aplikasi Flutter mandiri; import ke file anggota
-              lain memang masih ada. Pengerjaan & pengujian dilakukan di project
-              MOVA lengkap pada branch Orang 1, bukan di folder ini.
+Isi folder  : SALINAN (copy) file milik Orang 2 (27 file) + README.txt ini.
+Catatan     : paket ini BUKAN aplikasi Flutter mandiri. Pengerjaan & pengujian
+              dilakukan di project MOVA lengkap pada branch Orang 2.
 
 ------------------------------------------------------------
 1. FOKUS DAN TANGGUNG JAWAB
 ------------------------------------------------------------
-Algoritma inti deteksi postur: pembacaan sensor, kemiringan/rotasi, kalibrasi
-baseline, deteksi orientasi/landscape, klasifikasi Normal/Warning real-time,
-serta UI kalibrasi & koreksi.
+Estimasi aktivitas, Smart Monitoring (auto pause/resume), background service,
+Progressive Posture Alert + notifikasi, screen time, feedback (haptic),
+dashboard Beranda, dan Riwayat (journal). Termasuk jembatan native Android.
 
 ------------------------------------------------------------
-2. DAFTAR FILE DALAM PAKET INI (26 file; relative path = lokasi di repo)
+2. DAFTAR FILE DALAM PAKET INI (27 file; relative path = lokasi di repo)
 ------------------------------------------------------------
-LOGIC / CORE (12):
-  lib/core/sensors/vector3.dart            : Vektor 3D + operasi matematis dasar.
-  lib/core/sensors/device_orientation.dart : Enum & util orientasi layar.
-  lib/core/sensors/sensor_sample.dart      : Model satu sampel sensor.
-  lib/core/sensors/sensor_service.dart     : Stream accelerometer/gyroscope -> sample.
-  lib/core/posture/posture_config.dart     : Parameter/ambang batas engine.
-  lib/core/posture/posture_state.dart      : Enum status + struktur evaluasi.
-  lib/core/posture/posture_baseline.dart   : Model baseline acuan per orientasi.
-  lib/core/posture/posture_analyzer.dart   : Inti algoritma evaluasi postur.
-  lib/core/posture/posture_monitor.dart    : Orkestrator engine (integrasi pusat).
-  lib/core/posture/calibration_controller.dart       : Proses & state kalibrasi.
-  lib/core/posture/orientation_baseline_store.dart   : Simpan/serialisasi baseline.
-  lib/core/posture/auto_recalibration_controller.dart: Logika auto-rekalibrasi.
-STATE (1):
-  lib/state/monitor_controller.dart        : Controller utama pemantauan.
-UI SCREEN (2):
-  lib/ui/screens/calibration_screen.dart
-  lib/ui/screens/tabs/correction_screen.dart
-UI WIDGET (6):
-  lib/ui/widgets/orientation_visualizer.dart
-  lib/ui/widgets/calibration_ring_painter.dart
-  lib/ui/widgets/hero_status_circle.dart
-  lib/ui/widgets/score_ring.dart           (lihat dependency: dipakai Orang 2 & 3)
-  lib/ui/widgets/active_monitoring_banner.dart
-  lib/ui/widgets/status_pill.dart
-UI TEKNIS (1):
-  lib/ui/posture_demo_page.dart            : Demo engine (dipakai feature_extension_test).
-TEST (4):
-  test/posture_logic_test.dart
-  test/feature_extension_test.dart
-  test/landscape_test.dart
-  test/mirror_fix_test.dart
+LOGIC / CORE (7):
+  lib/core/posture/activity_estimator.dart : Estimasi aktivitas Diam/Berjalan
+       (di folder posture TETAPI milik Orang 2 sesuai acuan).
+  lib/core/usage/screen_time_logic.dart    : Logika batas & pengingat waktu layar.
+  lib/core/usage/usage_stats_service.dart  : Bridge Dart <-> UsageStatsManager.
+  lib/core/feedback/haptic_feedback_service.dart : Getaran halus koreksi.
+  lib/core/guidance/posture_guidance.dart  : Panduan koreksi real-time.
+  lib/core/background/background_posture_service.dart : Bridge foreground service.
+  lib/core/journal/session_record.dart     : Model catatan sesi + JSON.
+STATE (2):
+  lib/state/screen_time_controller.dart
+  lib/state/journal_controller.dart
+UI SCREEN (4):
+  lib/ui/screens/tabs/home_screen.dart
+  lib/ui/screens/tabs/journal_screen.dart
+  lib/ui/screens/supporting/screen_time_settings_screen.dart
+  lib/ui/screens/supporting/session_detail_screen.dart
+UI WIDGET & OVERLAY (6):
+  lib/ui/widgets/screen_time_card.dart
+  lib/ui/widgets/weekly_trend_chart.dart
+  lib/ui/widgets/metric_grid_card.dart
+  lib/ui/widgets/metric_tile.dart
+  lib/ui/overlays/overlays.dart            (confirmDestructive dipakai Orang 3)
+  lib/ui/widgets/score_donut.dart
+UI MODEL BERSAMA (1):
+  lib/ui/naomi_models.dart                 (HeroStatus dipakai widget Orang 1)
+NATIVE ANDROID (2):
+  android/app/src/main/kotlin/com/kelompok6/mova/MovaForegroundService.kt
+  android/app/src/main/kotlin/com/kelompok6/mova/UsageStatsBridge.kt
+TEST (5):
+  test/activity_estimator_test.dart
+  test/background_service_test.dart
+  test/screen_time_test.dart
+  test/progressive_alert_test.dart
+  test/posture_guidance_test.dart
 
 ------------------------------------------------------------
 3. DEPENDENCY PADA ANGGOTA LAIN (jangan disalin — milik orang lain)
 ------------------------------------------------------------
-- monitor_controller.dart memakai milik Orang 2: PostureGuidance,
-  HapticFeedbackService, BackgroundPostureService, ActivityEstimator.
-- monitor_controller.dart memakai milik Orang 3: SettingsController,
-  JournalController, LocalStore, SessionRecord.
-- hero_status_circle.dart memakai enum HeroStatus dari lib/ui/naomi_models.dart
-  (owner Orang 2).
-- score_ring.dart & status_pill.dart: owner Orang 1 sesuai acuan, namun
-  score_ring dipakai layar Orang 2 (session_detail) & Orang 3 (community) ->
-  koordinasi bila mengubah tampilannya.
-- core/mova_core.dart (barrel, owner Orang 3) meng-export modul core Orang 1.
-File-file dependency di atas SUDAH ADA di branch (checkout penuh), jadi tidak
-perlu disalin dari paket ini.
+- Mengonsumsi output engine Orang 1: SensorSample, PostureEvaluation,
+  PostureBaseline, PostureMonitor.
+- journal_controller.dart memakai JournalRepository & LocalStore (Orang 3).
+- NATIVE: MovaForegroundService.kt & UsageStatsBridge.kt dipanggil via
+  MethodChannel yang DIDAFTARKAN di MainActivity.kt (owner Orang 3). Nama channel
+  harus persis: "com.kelompok6.mova/background_service" & "/usage_stats".
+  Perubahan izin di AndroidManifest.xml (owner Orang 3) wajib dikoordinasikan.
 
 ============================================================
 4. PANDUAN INTEGRASI GITHUB (LANGKAH DEMI LANGKAH)
 ============================================================
 Ganti <URL_REPO> dan <folder-clone> sesuai repository & lokasi kerja Anda.
-Branch Orang 1 (disarankan): feat/orang1-sensor-posture
+Branch Orang 2 (disarankan): feat/orang2-monitoring-feedback
 
 LANGKAH A — Clone repository (sekali saja):
   git clone <URL_REPO> <folder-clone>
   cd <folder-clone>
 
-LANGKAH B — Siapkan/pindah ke branch Orang 1:
+LANGKAH B — Siapkan/pindah ke branch Orang 2:
   git fetch origin
-  # bila branch sudah ada di remote:
-  git checkout feat/orang1-sensor-posture
-  # bila belum ada, buat dari branch utama (main/master):
-  #   git checkout main
-  #   git pull
-  #   git checkout -b feat/orang1-sensor-posture
+  git checkout feat/orang2-monitoring-feedback
+  # bila belum ada:
+  #   git checkout main && git pull && git checkout -b feat/orang2-monitoring-feedback
 
 LANGKAH C — Salin isi paket ini ke root clone (KECUALI README.txt):
-  PowerShell (robocopy — struktur folder otomatis terjaga):
-    robocopy "E:\Downloads\MOVA\MOVA\PEMBAGIAN_CODE_MOVA\ORANG_1_SENSOR_POSTURE" "<folder-clone>" /E /XF README.txt
-  (Opsi lain, Git Bash: rsync -av --exclude 'README.txt' \
-     "/e/Downloads/MOVA/MOVA/PEMBAGIAN_CODE_MOVA/ORANG_1_SENSOR_POSTURE/" "<folder-clone>/")
-  PENTING: JANGAN menyalin README.txt ini ke repo (/XF README.txt sudah
-  mengecualikannya). File lain akan jatuh tepat ke lib/... dan test/...
+  PowerShell (robocopy — struktur lib/test/android otomatis terjaga):
+    robocopy "E:\Downloads\MOVA\MOVA\PEMBAGIAN_CODE_MOVA\ORANG_2_MONITORING_FEEDBACK" "<folder-clone>" /E /XF README.txt
+  (Git Bash: rsync -av --exclude 'README.txt' \
+     "/e/Downloads/MOVA/MOVA/PEMBAGIAN_CODE_MOVA/ORANG_2_MONITORING_FEEDBACK/" "<folder-clone>/")
+  PENTING: JANGAN menyalin README.txt ke repo. File Kotlin akan jatuh tepat ke
+  android/app/src/main/kotlin/com/kelompok6/mova/ (kedalaman path WAJIB utuh).
 
-LANGKAH D — Periksa perubahan sebelum commit:
+LANGKAH D — Periksa perubahan:
   git status
   git diff
-  Pastikan hanya file milik Orang 1 yang berubah. Jika ada file milik anggota
-  lain ikut berubah, JANGAN lanjut — koordinasikan dulu.
+  Pastikan hanya file milik Orang 2 yang berubah; jika file anggota lain ikut
+  berubah, koordinasikan dulu (terutama MainActivity.kt & AndroidManifest.xml).
 
 LANGKAH E — Commit:
-  git add lib/core/sensors lib/core/posture lib/state/monitor_controller.dart \
-          lib/ui/screens/calibration_screen.dart lib/ui/screens/tabs/correction_screen.dart \
-          lib/ui/widgets/orientation_visualizer.dart lib/ui/widgets/calibration_ring_painter.dart \
-          lib/ui/widgets/hero_status_circle.dart lib/ui/widgets/score_ring.dart \
-          lib/ui/widgets/active_monitoring_banner.dart lib/ui/widgets/status_pill.dart \
-          lib/ui/posture_demo_page.dart test/posture_logic_test.dart \
-          test/feature_extension_test.dart test/landscape_test.dart test/mirror_fix_test.dart
-  # (atau `git add -A` bila yakin hanya file Orang 1 yang berubah)
-  git commit -m "Orang 1: mesin deteksi posisi (sensor, kalibrasi, monitoring)"
+  git add lib/core/posture/activity_estimator.dart lib/core/usage lib/core/feedback \
+          lib/core/guidance lib/core/background lib/core/journal/session_record.dart \
+          lib/state/screen_time_controller.dart lib/state/journal_controller.dart \
+          lib/ui/screens/tabs/home_screen.dart lib/ui/screens/tabs/journal_screen.dart \
+          lib/ui/screens/supporting/screen_time_settings_screen.dart \
+          lib/ui/screens/supporting/session_detail_screen.dart \
+          lib/ui/widgets/screen_time_card.dart lib/ui/widgets/weekly_trend_chart.dart \
+          lib/ui/widgets/metric_grid_card.dart lib/ui/widgets/metric_tile.dart \
+          lib/ui/overlays/overlays.dart lib/ui/widgets/score_donut.dart lib/ui/naomi_models.dart \
+          android/app/src/main/kotlin/com/kelompok6/mova/MovaForegroundService.kt \
+          android/app/src/main/kotlin/com/kelompok6/mova/UsageStatsBridge.kt \
+          test/activity_estimator_test.dart test/background_service_test.dart \
+          test/screen_time_test.dart test/progressive_alert_test.dart test/posture_guidance_test.dart
+  git commit -m "Orang 2: konteks, feedback & background (aktivitas, screen time, alert)"
 
 LANGKAH F — Push:
-  git push -u origin feat/orang1-sensor-posture
+  git push -u origin feat/orang2-monitoring-feedback
 
 LANGKAH G — Pull Request (di GitHub):
-  Buka repository di GitHub -> "Compare & pull request" dari
-  feat/orang1-sensor-posture ke branch utama. Isi deskripsi, minta review,
-  JANGAN merge sebelum disepakati tim.
-  Urutan PR tim yang disarankan: Orang 3 -> Orang 1 -> Orang 2
-  (karena Orang 1 & 2 bergantung pada fondasi Orang 3; Orang 2 memakai engine
-  Orang 1).
+  Buat PR dari feat/orang2-monitoring-feedback ke branch utama; minta review;
+  JANGAN merge sebelum disepakati. Urutan PR tim: Orang 3 -> Orang 1 -> Orang 2
+  (Orang 2 bergantung pada engine Orang 1 & fondasi Orang 3).
 
 CATATAN GITHUB:
-- Tetap SATU project lengkap + SATU repository; branch Orang 1 tetap berisi
-  SELURUH project, bukan hanya file ini.
-- Jangan commit file sensitif/generated: build/, .dart_tool/, google-services.json.
-- Verifikasi di project lengkap: flutter pub get; flutter test.
+- Satu project + satu repo; branch Orang 2 tetap berisi SELURUH project.
+- Jangan commit build/, .dart_tool/, google-services.json.
+- Verifikasi: flutter pub get; flutter test.
 
 ------------------------------------------------------------
 5. REKAP & KOMPLEKSITAS
 ------------------------------------------------------------
-lib=22, test=4. TOTAL=26 file. Kompleksitas: TINGGI (algoritma sensor).
+lib=20, native=2, test=5. TOTAL=27 file. Kompleksitas: TINGGI (integrasi native
+Android + background + izin sistem).
